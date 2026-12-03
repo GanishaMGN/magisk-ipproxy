@@ -1,0 +1,14 @@
+# Alamat proxy SOCKS5. Wajib diisi. Boleh IP LAN (proxy di jaringan yang sama).
+SOCKS_IP=
+SOCKS_PORT=1080
+
+# 1 = proxy UDP juga (QUIC/HTTP3). Butuh proxy yang mendukung UDP ASSOCIATE.
+# 0 = TCP saja; UDP keluar diblokir supaya app turun ke TCP, bukan bypass.
+UDP=1
+
+# 1 = tolak IPv6 keluar dari app (cegah bypass saat proxy cuma IPv4).
+BLOCK_IPV6=0
+
+# Kosongkan = proxy untuk semua app.
+# Isi daftar UID yang TIDAK diproxy, pisah spasi, mis: "1000 10123".
+BYPASS_UIDS=

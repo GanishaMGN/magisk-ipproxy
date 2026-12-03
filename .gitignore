@@ -1,0 +1,7 @@
+# artefak build
+ipproxy.zip
+
+# sampah OS/editor
+.DS_Store
+Thumbs.db
+*.swp

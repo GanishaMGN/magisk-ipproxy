@@ -1,0 +1,123 @@
+#!/bin/sh
+# Harness uji offline: jalankan apply/stop dengan iptables/ip tiruan,
+# lalu periksa perintah yang dihasilkan. Tidak menyentuh kernel/HP.
+
+SRC=${1:-.}
+T=$(mktemp -d)
+MODDIR=$T/mod
+mkdir -p "$T/bin" "$MODDIR/bin" "$T/data"
+export LOG=$T/log
+
+cat >"$T/bin/iptables" <<'EOF'
+#!/bin/sh
+echo "iptables $*" >>"$LOG"
+case " $* " in *" -C "*) exit 1;; esac
+EOF
+cat >"$T/bin/ip6tables" <<'EOF'
+#!/bin/sh
+echo "ip6tables $*" >>"$LOG"
+case " $* " in *" -C "*) exit 1;; esac
+EOF
+cat >"$T/bin/ip" <<'EOF'
+#!/bin/sh
+echo "ip $*" >>"$LOG"
+R=$LOG.rule
+case "$1 $2" in
+  "route get") echo "10.1.1.9 via 10.1.1.254 dev wlan0 src 10.1.1.9";;
+  "rule show") [ -f "$R" ] && echo "100: from all fwmark 0x1f2 lookup 100";;
+  "rule add") : >"$R";;
+  "rule del") rm -f "$R";;
+esac
+EOF
+cat >"$MODDIR/bin/ipt2socks" <<'EOF'
+#!/bin/sh
+echo "ipt2socks $*" >>"$LOG"
+exec sleep 30
+EOF
+chmod +x "$T/bin/"* "$MODDIR/bin/ipt2socks"
+export PATH=$T/bin:/usr/bin:/bin
+
+# common.sh punya DIR/CONF tetap -> arahkan ke tmp.
+sed -e "s|^DIR=/data/adb/ipproxy|DIR=$T/data|" "$SRC/common.sh" >"$MODDIR/common.sh"
+
+run() {
+    rm -f "$LOG" "$LOG.rule"
+    printf '%s\n' "$1" >"$T/data/config"
+    apply; echo "RC=$?" >>"$LOG"
+    stop
+}
+
+. "$MODDIR/common.sh"
+run 'SOCKS_IP=10.1.1.1
+SOCKS_PORT=1080
+UDP=1
+BLOCK_IPV6=1
+BYPASS_UIDS=1000 10123'
+mv "$LOG" "$LOG.1"
+
+run 'SOCKS_IP=10.1.1.1
+SOCKS_PORT=1080
+UDP=0
+BLOCK_IPV6=0'
+mv "$LOG" "$LOG.2"
+
+# Skenario 3: proxy tidak reachable -> tidak boleh pasang rule apa pun.
+rm -f "$LOG"
+printf 'SOCKS_IP=\n' >"$T/data/config"
+apply; echo "RC=$?" >>"$LOG"
+mv "$LOG" "$LOG.3"
+
+fail=0
+chk() { # chk <file> <desc> <pola>; awalan ! = harus TIDAK ada
+    f=$1; d=$2; p=$3; neg=0
+    case "$p" in '!'*) neg=1; p=${p#!};; esac
+    if grep -q -- "$p" "$f"; then got=1; else got=0; fi
+    if [ "$got" = "$([ $neg = 1 ] && echo 0 || echo 1)" ]; then
+        echo "PASS  $d"; else echo "FAIL  $d"; fail=$((fail+1))
+    fi
+}
+
+echo "== skenario 1: UDP=1, BLOCK_IPV6=1, BYPASS_UIDS =="
+chk "$LOG.1" "ipt2socks dipanggil dengan -R"          "ipt2socks -s 10.1.1.1 -p 1080 .*-R"
+chk "$LOG.1" "nat chain dibuat"                       "iptables -t nat -N ipp_nat"
+chk "$LOG.1" "TCP REDIRECT ke 60080"                  "nat -A ipp_nat -p tcp -j REDIRECT --to-ports 60080"
+chk "$LOG.1" "uid 0 (ipt2socks) dikecualikan"         "nat -A ipp_nat -m owner --uid-owner 0 -j RETURN"
+chk "$LOG.1" "proxy sendiri dikecualikan"             "nat -A ipp_nat -d 10.1.1.1/32 -j RETURN"
+chk "$LOG.1" "BYPASS_UIDS 1000 dipakai"               "nat -A ipp_nat -m owner --uid-owner 1000 -j RETURN"
+chk "$LOG.1" "BYPASS_UIDS 10123 dipakai"              "mangle -A ipp_out -m owner --uid-owner 10123 -j RETURN"
+chk "$LOG.1" "nat OUTPUT dipasang"                    "nat -A OUTPUT -j ipp_nat"
+chk "$LOG.1" "UDP di-MARK"                            "mangle -A ipp_out -p udp -j MARK --set-mark 0x1f2"
+chk "$LOG.1" "DNS tidak diproxy (anti-mati)"          "mangle -A ipp_out -p udp --dport 53 -j RETURN"
+chk "$LOG.1" "TPROXY UDP dipasang"                    "TPROXY --on-ip 127.0.0.1 --on-port 60080 --tproxy-mark 0x1f2"
+chk "$LOG.1" "ip rule fwmark"                         "ip rule add fwmark 0x1f2 lookup 100 pref 100"
+chk "$LOG.1" "route local dev lo"                     "ip route replace local 0.0.0.0/0 dev lo table 100"
+chk "$LOG.1" "mangle PREROUTING dipasang"             "mangle -A PREROUTING -j ipp_pre"
+chk "$LOG.1" "IPv6 app diblokir"                      "ip6tables -A ipp_out6 -j REJECT"
+chk "$LOG.1" "IPv6 loopback tetap boleh"              "ip6tables -A ipp_out6 -d ::1/128 -j RETURN"
+chk "$LOG.1" "apply sukses"                           "RC=0"
+chk "$LOG.1" "stop melepas TPROXY"                    "mangle -D PREROUTING -j ipp_pre"
+chk "$LOG.1" "stop hapus ip rule"                     "ip rule del fwmark 0x1f2 lookup 100 pref 100"
+chk "$LOG.1" "stop hapus nat chain"                   "nat -X ipp_nat"
+chk "$LOG.1" "stop kill ipt2socks tidak error"        "berhenti"
+
+echo "== skenario 2: UDP=0, BLOCK_IPV6=0 =="
+chk "$LOG.2" "ipt2socks -T (UDP dimatikan)"           "ipt2socks .*-T"
+chk "$LOG.2" "UDP tidak di-MARK"                      "!MARK --set-mark"
+chk "$LOG.2" "UDP lain diblokir"                      "mangle -A ipp_out -p udp -j REJECT"
+chk "$LOG.2" "DNS tetap langsung"                     "mangle -A ipp_out -p udp --dport 53 -j RETURN"
+chk "$LOG.2" "TPROXY tidak dipasang"                  "!mangle -A ipp_pre -m mark"
+chk "$LOG.2" "PREROUTING tidak disentuh"              "!mangle -A PREROUTING"
+chk "$LOG.2" "ip rule tidak dipasang"                 "!ip rule add"
+chk "$LOG.2" "IPv6 tidak dipasangi rule"              "!ip6tables -A"
+chk "$LOG.2" "TCP tetap REDIRECT"                     "nat -A ipp_nat -p tcp -j REDIRECT --to-ports 60080"
+chk "$LOG.2" "apply sukses"                           "RC=0"
+
+echo "== skenario 3: SOCKS_IP kosong =="
+chk "$LOG.3" "tidak pasang rule"                      "!iptables "
+chk "$LOG.3" "tidak start ipt2socks"                  "!ipt2socks "
+chk "$LOG.3" "apply menolak"                          "RC=1"
+
+echo ""
+[ $fail -eq 0 ] && echo "HASIL: semua PASS" || echo "HASIL: $fail FAIL"
+rm -rf "$T"
+[ $fail -eq 0 ]

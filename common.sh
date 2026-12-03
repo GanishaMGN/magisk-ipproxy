@@ -1,0 +1,145 @@
+#!/system/bin/sh
+# Shared helpers. Dipakai service.sh dan ipproxy.sh (start/stop/status).
+#
+# Desain:
+#   TCP  -> nat OUTPUT REDIRECT ke ipt2socks -R  (paling tahan banting di Android)
+#   UDP  -> mangle OUTPUT MARK + policy route ke lo, lalu TPROXY di PREROUTING
+#           (QUIC/UDP443, DNS 5000-an). Bisa dimatikan lewat UDP=0.
+
+DIR=/data/adb/ipproxy
+CONF=$DIR/config
+PID=$DIR/ipt2socks.pid
+LOG=$DIR/ipproxy.log
+PORT=60080                 # port lokal ipt2socks
+MARK=0x1f2
+TBL=100                    # tabel policy routing; di Android harus angka
+CH_NAT=ipp_nat             # nat OUTPUT: TCP
+CH_OUT=ipp_out             # mangle OUTPUT: mark UDP
+CH_PRE=ipp_pre             # mangle PREROUTING: TPROXY UDP
+
+log() { echo "$(date '+%F %T') $*" >>"$LOG"; }
+
+cfg() { sed -n "s/^$1=//p" "$CONF" 2>/dev/null | tr -d '\r' | tail -1; }
+
+apply() {
+    SOCKS_IP=$(cfg SOCKS_IP)
+    SOCKS_PORT=$(cfg SOCKS_PORT); SOCKS_PORT=${SOCKS_PORT:-1080}
+    UDP=$(cfg UDP); UDP=${UDP:-1}
+    BLOCK_IPV6=$(cfg BLOCK_IPV6); BLOCK_IPV6=${BLOCK_IPV6:-0}
+    BYPASS_UIDS=$(cfg BYPASS_UIDS)
+
+    [ -n "$SOCKS_IP" ] || { log "SOCKS_IP kosong, modul diam"; return 1; }
+    ip route get "$SOCKS_IP" >/dev/null 2>&1 ||
+        { log "proxy $SOCKS_IP tidak reachable, modul diam"; return 1; }
+    command -v iptables >/dev/null || { log "iptables tidak ada di ROM"; return 1; }
+
+    log "mulai: proxy=$SOCKS_IP:$SOCKS_PORT udp=$UDP ipv6block=$BLOCK_IPV6"
+
+    # --- 1. ipt2socks (TCP selalu mode REDIRECT, UDP tetap TPROXY) ---
+    if [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then
+        log "ipt2socks sudah jalan pid=$(cat "$PID")"
+    else
+        OPTS="-s $SOCKS_IP -p $SOCKS_PORT -b 127.0.0.1 -l $PORT -j 2 -n 65535 -R"
+        [ "$UDP" = "1" ] || OPTS="$OPTS -T"
+        "$MODDIR/bin/ipt2socks" $OPTS </dev/null >>"$LOG" 2>&1 &
+        echo $! >"$PID"
+        sleep 1
+        kill -0 "$(cat "$PID")" 2>/dev/null ||
+            { log "GAGAL start ipt2socks"; rm -f "$PID"; return 1; }
+        log "ipt2socks pid=$(cat "$PID")"
+    fi
+
+    # --- 2. TCP: REDIRECT di nat OUTPUT ---
+    iptables -t nat -N $CH_NAT 2>/dev/null
+    iptables -t nat -F $CH_NAT
+    iptables -t nat -A $CH_NAT -d "$SOCKS_IP/32" -j RETURN        # proxy sendiri
+    iptables -t nat -A $CH_NAT -m owner --uid-owner 0 -j RETURN   # ipt2socks (root)
+    iptables -t nat -A $CH_NAT -d 127.0.0.0/8 -j RETURN
+    for u in $BYPASS_UIDS; do
+        iptables -t nat -A $CH_NAT -m owner --uid-owner "$u" -j RETURN
+    done
+    iptables -t nat -A $CH_NAT -p tcp -j REDIRECT --to-ports $PORT
+    iptables -t nat -C OUTPUT -j $CH_NAT 2>/dev/null ||
+        iptables -t nat -A OUTPUT -j $CH_NAT
+
+    # --- 3. UDP: mark, lalu TPROXY lewat loopback ---
+    iptables -t mangle -N $CH_OUT 2>/dev/null
+    iptables -t mangle -F $CH_OUT
+    iptables -t mangle -A $CH_OUT -d "$SOCKS_IP/32" -j RETURN
+    iptables -t mangle -A $CH_OUT -m owner --uid-owner 0 -j RETURN
+    iptables -t mangle -A $CH_OUT -d 127.0.0.0/8 -j RETURN
+    for u in $BYPASS_UIDS; do
+        iptables -t mangle -A $CH_OUT -m owner --uid-owner "$u" -j RETURN
+    done
+    # DNS tidak diproxy: kalau proxy tolak UDP, seluruh browsing ikut mati.
+    # Bocor nama DNS itu harga yang wajar. Hapus baris ini kalau mau diproxy.
+    iptables -t mangle -A $CH_OUT -p udp --dport 53 -j RETURN
+    if [ "$UDP" = "1" ]; then
+        iptables -t mangle -A $CH_OUT -p udp -j MARK --set-mark $MARK
+    else
+        # QUIC tidak diproxy -> tolak supaya app turun ke TCP, bukan bypass.
+        iptables -t mangle -A $CH_OUT -p udp -j REJECT
+    fi
+    iptables -t mangle -C OUTPUT -p udp -j $CH_OUT 2>/dev/null ||
+        iptables -t mangle -A OUTPUT -p udp -j $CH_OUT
+
+    iptables -t mangle -N $CH_PRE 2>/dev/null
+    iptables -t mangle -F $CH_PRE
+    if [ "$UDP" = "1" ]; then
+        iptables -t mangle -A $CH_PRE -m mark --mark $MARK -p udp \
+            -j TPROXY --on-ip 127.0.0.1 --on-port $PORT --tproxy-mark $MARK
+        # apply bisa dipanggil ulang tanpa stop: jangan dobel ip rule
+        ip rule show 2>/dev/null | grep -q "fwmark $MARK lookup $TBL" ||
+            ip rule add fwmark $MARK lookup $TBL pref 100 2>/dev/null
+        # route local ke lo: paket balik masuk lewat PREROUTING -> TPROXY
+        ip route replace local 0.0.0.0/0 dev lo table $TBL 2>/dev/null ||
+            ip route replace 0.0.0.0/0 dev lo table $TBL 2>/dev/null
+        iptables -t mangle -C PREROUTING -j $CH_PRE 2>/dev/null ||
+            iptables -t mangle -A PREROUTING -j $CH_PRE
+    fi
+
+    # --- 4. IPv6: cegah bypass total ---
+    if [ "$BLOCK_IPV6" = "1" ] && command -v ip6tables >/dev/null; then
+        ip6tables -N ipp_out6 2>/dev/null
+        ip6tables -F ipp_out6 2>/dev/null
+        ip6tables -A ipp_out6 -d ::1/128 -j RETURN
+        ip6tables -A ipp_out6 -m owner --uid-owner 0 -j RETURN
+        ip6tables -A ipp_out6 -j REJECT
+        ip6tables -C OUTPUT -j ipp_out6 2>/dev/null ||
+            ip6tables -A OUTPUT -j ipp_out6
+        log "IPv6 dari app ditolak"
+    fi
+
+    log "aktif"
+}
+
+stop() {
+    iptables -t nat -D OUTPUT -j $CH_NAT 2>/dev/null
+    iptables -t nat -F $CH_NAT 2>/dev/null
+    iptables -t nat -X $CH_NAT 2>/dev/null
+
+    iptables -t mangle -D OUTPUT -p udp -j $CH_OUT 2>/dev/null
+    iptables -t mangle -F $CH_OUT 2>/dev/null
+    iptables -t mangle -X $CH_OUT 2>/dev/null
+
+    iptables -t mangle -D PREROUTING -j $CH_PRE 2>/dev/null
+    iptables -t mangle -F $CH_PRE 2>/dev/null
+    iptables -t mangle -X $CH_PRE 2>/dev/null
+
+    ip rule show 2>/dev/null | grep -q "fwmark $MARK lookup $TBL" &&
+        ip rule del fwmark $MARK lookup $TBL pref 100 2>/dev/null
+    ip route flush table $TBL 2>/dev/null
+
+    if command -v ip6tables >/dev/null; then
+        ip6tables -D OUTPUT -j ipp_out6 2>/dev/null
+        ip6tables -F ipp_out6 2>/dev/null
+        ip6tables -X ipp_out6 2>/dev/null
+    fi
+
+    [ -f "$PID" ] && { kill "$(cat "$PID")" 2>/dev/null; rm -f "$PID"; }
+    log "berhenti"
+}
+
+is_on() {
+    iptables -t nat -C OUTPUT -j $CH_NAT 2>/dev/null || ip rule show 2>/dev/null | grep -q "fwmark $MARK"
+}

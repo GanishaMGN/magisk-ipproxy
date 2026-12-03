@@ -1,0 +1,111 @@
+# ip-proxy — semua trafik HP lewat SOCKS5 (root, Magisk)
+
+TCP + UDP seluruh app dipaksa lewat satu proxy SOCKS5 tanpa auth, tanpa
+setting per app. Bukan VPN: tidak memakai `VpnService`, jadi app yang
+menolak VPN (deteksi `tun0`) tetap terproksi.
+
+## Isi modul
+
+| File | Fungsi |
+| --- | --- |
+| `common.sh` | inti: `apply`, `stop`, `is_on`, `cfg` |
+| `service.sh` | jalan tiap boot, tunggu jaringan, pasang rule + watchdog |
+| `ipproxy.sh` | CLI: `status`, `on`, `off`, `restart`, `check`, `log` |
+| `selftest.sh` | cek dukungan ROM (iptables/nat/mangle/TPROXY/ip rule) |
+| `bin/ipt2socks` | aarch64 static, v1.1.4 (musl) |
+| `uninstall.sh` | lepas rule sebelum modul dihapus |
+| `build.ps1` | bungkus jadi `ipproxy.zip` |
+
+## Cara kerja
+
+```
+app (semua UID)
+  ├─ TCP → nat OUTPUT → REDIRECT :60080 → ipt2socks (-R) ─┐
+  └─ UDP → mangle OUTPUT → MARK 0x1f2                      │
+              → ip rule fwmark 0x1f2 → table 100           │
+              → route local dev lo → masuk PREROUTING       │
+              → TPROXY :60080 → ipt2socks ─────────────────┴→ SOCKS5 proxy
+```
+
+- `--uid-owner 0` di-RETURN: koneksi ipt2socks sendiri ke proxy tidak dijebak.
+- Trafik ke IP proxy juga di-RETURN, jadi tidak ada loop.
+- `127.0.0.0/8` di-RETURN (adb, service lokal).
+- Tabel policy routing **harus angka** (`100`); `ip` di Android menolak nama tabel.
+- iptables **legacy** dipakai (ROM Android 11 umumnya tidak punya `iptables-nft`).
+
+## Pasang
+
+```powershell
+cd a50s-root\ip-proxy
+powershell -ExecutionPolicy Bypass -File build.ps1
+adb push ipproxy.zip /sdcard/Download/
+```
+
+Lalu di HP: **Magisk → Modules → Install from storage → `ipproxy.zip` → Reboot**.
+
+Atau langsung tanpa zip (lebih cepat untuk uji):
+
+```powershell
+adb push . /data/local/tmp/ipproxy
+adb shell su -c "rm -rf /data/adb/modules/ipproxy; cp -r /data/local/tmp/ipproxy /data/adb/modules/ipproxy; chmod 755 /data/adb/modules/ipproxy/*.sh /data/adb/modules/ipproxy/bin/ipt2socks; touch /data/adb/modules/ipproxy/update"
+adb reboot
+```
+
+## Konfigurasi
+
+`/data/adb/ipproxy/config` (dibuat otomatis dari `config.example`):
+
+```sh
+SOCKS_IP=10.10.11.50     # wajib. IP proxy, boleh IP LAN
+SOCKS_PORT=1080
+UDP=1                    # 1 = UDP (QUIC/HTTP3) ikut diproxy, butuh UDP ASSOCIATE
+BLOCK_IPV6=0             # 1 = tolak IPv6 keluar app (cegah bypass)
+BYPASS_UIDS=             # UID yang TIDAK diproxy, mis: "1000 10123"
+```
+
+Setelah ubah config: `su -c "sh /data/adb/modules/ipproxy/ipproxy.sh restart"`.
+
+Cari UID app: `su -c "pm list packages -U | grep nama.paket"`.
+
+## Uji di HP
+
+```sh
+su -c "sh /data/adb/modules/ipproxy/selftest.sh"        # dukungan ROM, semua harus PASS
+su -c "sh /data/adb/modules/ipproxy/ipproxy.sh status"  # AKTIF / MATI
+su -c "sh /data/adb/modules/ipproxy/ipproxy.sh check"   # counter TPROXY + soket + log
+su -c "cat /data/adb/ipproxy/ipproxy.log"               # log lengkap
+```
+
+Bukti trafik benar-benar lewat proxy:
+
+```sh
+su -c "sh /data/adb/modules/ipproxy/ipproxy.sh check"   # counter harus naik
+curl -s --max-time 8 https://ifconfig.me                # harus IP proxy, bukan IP HP
+curl -s --max-time 8 https://ifconfig.me                # kosong/hang = proxy mati
+```
+
+## Kalau bermasalah
+
+| Gejala | Sebab | Perbaikan |
+| --- | --- | --- |
+| Internet mati total setelah reboot | proxy tidak reachable / mati | `ipproxy.sh off`, cek `SOCKS_IP`, cek proxy hidup |
+| Web jalan, video/YouTube muter terus | proxy tidak dukung UDP | set `UDP=0` lalu `restart` |
+| Sebagian app tetap pakai IP asli | app pakai IPv6 | set `BLOCK_IPV6=1` lalu `restart` |
+| App tertentu (bank/Grab) curiga VPN | deteksi ada penyadapan | memang tidak bisa disembunyikan; pakai `BYPASS_UIDS` |
+| Semua app mati, `status` MATI | `SOCKS_IP` kosong / proxy tidak di jaringan | isi config, `restart` |
+
+Modul ini **tidak** bisa mem-bootloop HP: kalau `apply` gagal, `service.sh`
+keluar tanpa memasang rule apa pun. Watchdog juga melepas rule kalau
+ipt2socks mati, jadi koneksi kembali normal.
+
+Kalau tetap tidak bisa masuk Android: `adb shell su -c "rm -rf /data/adb/modules/ipproxy && reboot"`
+dari recovery, atau hapus folder itu lewat TWRP File Manager.
+
+## Batasan
+
+- Hanya IPv4. IPv6 app tetap langsung kecuali `BLOCK_IPV6=1`.
+- Trafik dari proses **uid 0** (su, shell root) tidak diproxy.
+- Trafik broadcast/multicast LAN (DLNA, cast) tetap lokal.
+- Belum menyentuh hotspot/tethering: perangkat lain di jaringan HP tidak diproxy.
+- `ipt2socks` tanpa auth. Proxy butuh login → jalankan proxy lokal tanpa auth
+  di HP, atau tambah `-a/-k` di `common.sh` (dua flag, satu baris).
