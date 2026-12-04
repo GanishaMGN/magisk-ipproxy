@@ -79,6 +79,83 @@ record_ip_history() {
     log "IP publik sumber berubah: ${last:-?} -> $ip"
 }
 
+# Toggle data seluler untuk memicu IP publik baru.
+# Hanya berguna kalau egress memang seluler. Kalau egress Wi-Fi, toggle data
+# tidak mengubah IP publik (router yang pegang sesi WAN), jadi menolak kecuali
+# dipanggil dengan --force.
+rotate_ip() {
+    arg=$1
+    command -v svc >/dev/null 2>&1 ||
+        { echo "svc tidak ada di ROM; tidak bisa toggle data"; return 1; }
+
+    dev=$(ip route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
+    [ -n "$dev" ] || { echo "tidak ada default route; sambungkan internet dulu"; return 1; }
+    case "$dev" in
+        wlan*|eth*)
+            if [ "$arg" != "--force" ] && [ "$arg" != "-f" ]; then
+                echo "egress sekarang lewat '$dev', bukan seluler."
+                echo "Toggle data seluler TIDAK akan mengubah IP publik."
+                echo "Kalau tetap mau coba: ipproxy.sh rotate --force"
+                return 1
+            fi ;;
+    esac
+    if ip route show default 2>/dev/null | grep -q ' dev wlan'; then
+        echo "catatan: Wi-Fi juga terhubung; setelah data off, egress bisa pindah ke Wi-Fi."
+    fi
+
+    delay=$(cfg ROTATE_DELAY); delay=${delay:-10}
+    tmo=$(cfg ROTATE_TIMEOUT); tmo=${tmo:-60}
+    settle=$(cfg ROTATE_SETTLE); settle=${settle:-3}
+
+    old=$(fetch_ip direct) || old="tidak diketahui"
+    [ "$old" = "tidak diketahui" ] || record_ip_history "$old"
+    was_on=0; is_on && was_on=1
+    echo "egress        : $dev"
+    echo "IP sebelum    : $old"
+    echo "data off, tunggu ${delay}s..."
+    svc data disable
+
+    n=0
+    while [ $n -lt 15 ]; do
+        ip route show default 2>/dev/null | grep -q '^default' || break
+        n=$((n+1)); sleep 1
+    done
+    sleep "$delay"
+
+    echo "data on..."
+    svc data enable
+
+    n=0
+    while [ $n -lt "$tmo" ]; do
+        ip route show default 2>/dev/null | grep -q '^default' && break
+        n=$((n+1)); sleep 1
+    done
+    if [ $n -ge "$tmo" ]; then
+        echo "data belum kembali setelah ${tmo}s"
+        [ $was_on = 1 ] && { echo "menerapkan ulang rule..."; apply; }
+        return 1
+    fi
+
+    [ "$settle" = 0 ] || sleep "$settle"
+    newdev=$(ip route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
+    [ "$newdev" != "$dev" ] && echo "catatan: egress pindah '$dev' -> '$newdev'"
+    new=$(fetch_ip direct) || new="tidak diketahui"
+    echo "IP sesudah    : $new"
+    if [ "$old" = "tidak diketahui" ] || [ "$new" = "tidak diketahui" ]; then
+        echo "tidak bisa membandingkan (fetch IP gagal)"
+    elif [ "$old" = "$new" ]; then
+        echo "IP TIDAK berubah (ISP/operator menahan IP atau CGNAT). Coba lagi nanti."
+    else
+        echo "IP BERUBAH."
+    fi
+
+    record_ip_history "$new"
+    if [ $was_on = 1 ]; then
+        echo "menerapkan ulang rule proxy..."
+        apply || echo "apply ulang gagal; cek: ipproxy.sh log"
+    fi
+}
+
 apply() {
     SOCKS_HOST=$(cfg SOCKS_IP)
     SOCKS_PORT=$(cfg SOCKS_PORT); SOCKS_PORT=${SOCKS_PORT:-1080}

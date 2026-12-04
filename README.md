@@ -156,6 +156,33 @@ egress-nya tidak berubah. Restart modem mengubah IP untuk **seluruh** perangkat
 di rumah sekaligus, bukan per HP. Untuk IP publik berbeda **serentak** per HP,
 tetap perlu proxy/egress berbeda per HP.
 
+### Rotasi IP publik (khusus seluler)
+
+```sh
+su -c "sh /data/adb/modules/ipproxy/ipproxy.sh rotate"
+```
+
+Perintah ini mematikan data seluler, menunggu, menyalakan lagi, lalu
+membandingkan IP sebelum/sesudah:
+
+```
+egress        : rmnet_data0
+IP sebelum    : 198.51.100.7
+data off, tunggu 10s...
+data on...
+IP sesudah    : 203.0.113.9
+IP BERUBAH.
+```
+
+Kalau egress ternyata Wi-Fi, perintah **menolak** karena toggle data tidak akan
+mengubah IP publik. `--force` hanya untuk memaksa coba (biasanya tetap sama).
+
+- Tidak dijamin dapat IP baru: banyak operator memakai CGNAT atau menahan IP.
+- Kalau modul sedang aktif, rule dipasang ulang otomatis setelah data kembali.
+- Setelan di `config`:
+  `ROTATE_DELAY=10` (lama data mati), `ROTATE_TIMEOUT=60` (tunggu data kembali),
+  `ROTATE_SETTLE=3` (jeda sebelum cek IP).
+
 
 
 ## Uji di HP

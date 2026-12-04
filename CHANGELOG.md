@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.4 (2026-12-04)
+
+- `ipproxy.sh rotate` — toggle data seluler (off → jeda → on) untuk memicu IP
+  publik baru, lalu bandingkan IP sebelum/sesudah dan catat ke riwayat.
+- Menolak jalan kalau egress ternyata Wi-Fi (`--force` untuk memaksa), karena
+  toggle data tidak mengubah IP publik lewat Wi-Fi.
+- Mendeteksi kalau egress berpindah interface (mis. seluler → Wi-Fi).
+- Kalau modul sedang aktif, rule/ipt2socks dipasang ulang setelah data kembali.
+- Opsi `config`: `ROTATE_DELAY` (10), `ROTATE_TIMEOUT` (60), `ROTATE_SETTLE` (3).
+- Harness: 5 cek baru untuk rotate (total 52 cek PASS).
+
 ## v1.3 (2026-12-04)
 
 - `ipproxy.sh history` — riwayat IP publik sumber yang pernah terlihat,

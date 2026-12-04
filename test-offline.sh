@@ -23,10 +23,26 @@ cat >"$T/bin/ip" <<'EOF'
 echo "ip $*" >>"$LOG"
 R=$LOG.rule
 case "$1 $2" in
-  "route get") echo "10.1.1.9 via 10.1.1.254 dev wlan0 src 10.1.1.9";;
+  "route get")
+      case "$3" in
+        1.1.1.1) echo "1.1.1.1 via 10.64.64.64 dev rmnet_data0 src 10.0.0.5" ;;
+        *) echo "10.1.1.9 via 10.1.1.254 dev wlan0 src 10.1.1.9" ;;
+      esac ;;
+  "route show")
+      if [ "$3" = default ] && [ "$(cat "$STATE" 2>/dev/null)" != off ]; then
+          echo "default via 10.64.64.64 dev rmnet_data0"
+      fi ;;
   "rule show") [ -f "$R" ] && echo "100: from all fwmark 0x1f2 lookup 100";;
   "rule add") : >"$R";;
   "rule del") rm -f "$R";;
+esac
+EOF
+cat >"$T/bin/svc" <<'EOF'
+#!/bin/sh
+echo "svc $*" >>"$LOG"
+case "$1 $2" in
+  "data disable") echo off >"$STATE" ;;
+  "data enable")  echo on  >"$STATE"; echo "203.0.113.77" >"$IPSTATE" ;;
 esac
 EOF
 cat >"$MODDIR/bin/ipt2socks" <<'EOF'
@@ -38,11 +54,14 @@ cat >"$T/bin/curl" <<'EOF'
 #!/bin/sh
 case " $* " in
   *"--socks5-hostname"*) echo "203.0.113.9" ;;   # egress proxy
-  *) echo "198.51.100.7" ;;                      # egress langsung
+  *) cat "$IPSTATE" 2>/dev/null || echo "198.51.100.7" ;;  # egress langsung
 esac
 EOF
 chmod +x "$T/bin/"* "$MODDIR/bin/ipt2socks"
 export PATH=$T/bin:/usr/bin:/bin
+export STATE=$T/radio IPSTATE=$T/ipstate
+echo on >"$STATE"
+echo 198.51.100.7 >"$IPSTATE"
 
 # common.sh punya DIR/CONF tetap -> arahkan ke tmp.
 sed -e "s|^DIR=/data/adb/ipproxy|DIR=$T/data|" "$SRC/common.sh" >"$MODDIR/common.sh"
@@ -189,6 +208,22 @@ n=$(wc -l <"$H" | tr -d ' ')
 chk "$H" "IP lama tetap tercatat"                       "198.51.100.7"
 chk "$H" "IP baru tercatat"                             "203.0.113.9"
 chk "$H" "format tanggal + IP"                          "^[0-9-]* [0-9:]* [0-9.]*$"
+
+echo "== skenario 8: rotate data seluler =="
+printf 'SOCKS_IP=10.1.1.1\nROTATE_DELAY=0\nROTATE_TIMEOUT=5\nROTATE_SETTLE=0\n' \
+    >"$T/data/config"
+rm -f "$LOG"
+out=$(rotate_ip 2>&1); rc=$?
+printf '%s\n' "$out" | sed 's/^/  /'
+[ $rc -eq 0 ] && echo "PASS  rotate selesai" \
+    || { echo "FAIL  rotate rc=$rc"; fail=$((fail+1)); }
+case "$out" in
+    *"IP BERUBAH"*) echo "PASS  IP berubah terdeteksi" ;;
+    *) echo "FAIL  IP berubah tidak terdeteksi"; fail=$((fail+1)) ;;
+esac
+chk "$LOG" "data dimatikan"                             "svc data disable"
+chk "$LOG" "data dinyalakan"                            "svc data enable"
+chk "$T/data/public_ip_history" "IP baru masuk riwayat" "203.0.113.77"
 
 echo ""
 [ $fail -eq 0 ] && echo "HASIL: semua PASS" || echo "HASIL: $fail FAIL"

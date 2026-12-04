@@ -19,7 +19,7 @@ sebelum memasang di HP yang dipakai sehari-hari.
 | 6 | `ipt2socks` start & bind port | jalankan manual | proses hidup, tidak crash |
 | 7 | `ip rule add fwmark … pref 100` | `su` di A50s | rc=0 |
 | 8 | `ip route add local 0.0.0.0/0 dev lo table 100` | idem | rc=0 |
-| 9 | Susunan rule `apply`/`stop` | `test-offline.sh` (iptables tiruan) | 47 cek PASS, 7 skenario |
+| 9 | Susunan rule `apply`/`stop` | `test-offline.sh` (iptables tiruan) | 52 cek PASS, 8 skenario |
 | 10 | Skenario config kosong tidak memasang rule | idem | PASS |
 | 11 | Syntax semua script | `sh -n` | bersih |
 

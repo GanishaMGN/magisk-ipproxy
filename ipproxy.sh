@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # CLI: ipproxy status | on | off | restart | check | ip | sourceip | proxyip
-#      history | log
+#      history | rotate | log
 MODDIR=${0%/*}
 [ "$MODDIR" = "$0" ] && MODDIR=.
 . "$MODDIR/common.sh"
@@ -82,6 +82,7 @@ ip|publicip) show_ips ;;
 sourceip)    fetch_ip direct ;;
 proxyip)     fetch_ip via ;;
 history|iphistory) show_history ;;
+rotate)      rotate_ip "$2" ;;
 log)         tail -50 "$LOG" ;;
-*)           echo "pakai: $0 {status|on|off|restart|check|ip|sourceip|proxyip|history|log}" ;;
+*)           echo "pakai: $0 {status|on|off|restart|check|ip|sourceip|proxyip|history|rotate|log}" ;;
 esac

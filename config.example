@@ -14,3 +14,11 @@ BLOCK_IPV6=0
 # Kosongkan = proxy untuk semua app.
 # Isi daftar UID yang TIDAK diproxy, pisah spasi, mis: "1000 10123".
 BYPASS_UIDS=
+
+# --- opsi untuk `ipproxy.sh rotate` (toggle data seluler) ---
+# Lama data seluler dimatikan sebelum dinyalakan lagi (detik).
+ROTATE_DELAY=10
+# Batas waktu menunggu data seluler kembali (detik).
+ROTATE_TIMEOUT=60
+# Jeda setelah data kembali sebelum IP publik dicek (detik).
+ROTATE_SETTLE=3
