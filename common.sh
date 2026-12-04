@@ -41,6 +41,30 @@ resolve_ip() {
     echo "$ip"
 }
 
+# Ambil IP publik (IPv4).
+#   fetch_ip direct -> keluar langsung, hasilnya IP sumber Wi-Fi/GSM.
+#                      Hanya akurat kalau dipanggil sebagai root, karena
+#                      rule modul mengecualikan uid 0.
+#   fetch_ip via    -> lewat SOCKS5 di config, hasilnya IP egress proxy.
+fetch_ip() {
+    mode=$1
+    command -v curl >/dev/null 2>&1 || return 1
+    [ "$mode" = via ] && [ -z "$SOCKS_IP" ] && SOCKS_IP=$(cfg SOCKS_IP)
+    for u in https://api.ipify.org https://ifconfig.me/ip https://icanhazip.com; do
+        if [ "$mode" = via ]; then
+            out=$(curl -s --max-time 10 --socks5-hostname "$SOCKS_IP:$SOCKS_PORT" "$u" 2>/dev/null)
+        else
+            out=$(curl -s --max-time 8 "$u" 2>/dev/null)
+        fi
+        out=$(printf '%s' "$out" | tr -d '\r\n ')
+        case "$out" in
+            ""|*[!0-9.]*) continue ;;
+        esac
+        printf '%s\n' "$out"; return 0
+    done
+    return 1
+}
+
 apply() {
     SOCKS_HOST=$(cfg SOCKS_IP)
     SOCKS_PORT=$(cfg SOCKS_PORT); SOCKS_PORT=${SOCKS_PORT:-1080}

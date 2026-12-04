@@ -34,6 +34,13 @@ cat >"$MODDIR/bin/ipt2socks" <<'EOF'
 echo "ipt2socks $*" >>"$LOG"
 exec sleep 30
 EOF
+cat >"$T/bin/curl" <<'EOF'
+#!/bin/sh
+case " $* " in
+  *"--socks5-hostname"*) echo "203.0.113.9" ;;   # egress proxy
+  *) echo "198.51.100.7" ;;                      # egress langsung
+esac
+EOF
 chmod +x "$T/bin/"* "$MODDIR/bin/ipt2socks"
 export PATH=$T/bin:/usr/bin:/bin
 
@@ -159,6 +166,15 @@ echo "== skenario 5: hostname tidak bisa di-resolve =="
 chk "$LOG.5" "tidak pasang rule"                      "!iptables "
 chk "$LOG.5" "alasan dicatat"                         "gagal resolve proxy.mati"
 chk "$LOG.5" "apply menolak"                          "RC=1"
+
+echo "== skenario 6: ambil IP publik (direct vs via proxy) =="
+printf 'SOCKS_IP=10.1.1.1\nSOCKS_PORT=1080\n' >"$T/data/config"
+d=$(fetch_ip direct)
+v=$(fetch_ip via)
+[ "$d" = "198.51.100.7" ] && echo "PASS  IP sumber Wi-Fi (direct)" \
+    || { echo "FAIL  IP sumber Wi-Fi (direct) = '$d'"; fail=$((fail+1)); }
+[ "$v" = "203.0.113.9" ] && echo "PASS  IP lewat proxy (via)" \
+    || { echo "FAIL  IP lewat proxy (via) = '$v'"; fail=$((fail+1)); }
 
 echo ""
 [ $fail -eq 0 ] && echo "HASIL: semua PASS" || echo "HASIL: $fail FAIL"

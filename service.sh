@@ -1,7 +1,16 @@
 #!/system/bin/sh
 # Magisk service.sh - late_start service, jalan tiap boot.
 MODDIR=${0%/*}
+[ "$MODDIR" = "$0" ] && MODDIR=.
 . "$MODDIR/common.sh"
+
+# Catat IP publik sumber internet (Wi-Fi/GSM) ke $DIR/public_ip.
+# Dijalankan sebagai root, jadi keluar langsung tanpa lewat proxy.
+record_src_ip() {
+    s=$(fetch_ip direct) || return 0
+    echo "$s $(date +%s)" >"$DIR/public_ip"
+    log "IP publik sumber: $s"
+}
 
 # Tunggu default route ada. TPROXY sebelum jaringan siap = blackhole.
 # Dicek dari route, bukan dari SOCKS_IP: config boleh berisi hostname/DDNS.
@@ -13,11 +22,12 @@ done
 [ $i -ge 20 ] && log "boot: default route belum ada setelah 40 detik"
 
 apply || { log "boot: tidak aktif"; exit 0; }
+record_src_ip
 
 # Watchdog:
 #  - ipt2socks mati -> lepas rule, internet kembali langsung
 #  - SOCKS_IP berupa hostname -> re-resolve; kalau IP berubah, apply ulang
-#  - jaringan pindah (default route berubah) -> apply ulang
+#  - jaringan pindah (default route berubah) -> apply ulang + catat IP baru
 LAST_ROUTE=$(ip route show default 2>/dev/null | head -1)
 (
     n=0
@@ -35,8 +45,10 @@ LAST_ROUTE=$(ip route show default 2>/dev/null | head -1)
             cur=$(resolve_ip "$(cfg SOCKS_IP)")
             old=$(cat "$DIR/resolved.ip" 2>/dev/null)
             if [ -n "$cur" ] && [ "$cur" != "$old" ]; then
-                log "watchdog: $SOCKS_HOST -> $cur (dulu $old), apply ulang"
-                stop; apply; LAST_ROUTE=$(ip route show default 2>/dev/null | head -1)
+                log "watchdog: proxy -> $cur (dulu $old), apply ulang"
+                stop; apply
+                LAST_ROUTE=$(ip route show default 2>/dev/null | head -1)
+                record_src_ip
             fi
         fi
 
@@ -46,6 +58,7 @@ LAST_ROUTE=$(ip route show default 2>/dev/null | head -1)
             log "watchdog: default route berubah, apply ulang"
             LAST_ROUTE=$cur_route
             stop; apply
+            record_src_ip
         fi
     done
 ) &

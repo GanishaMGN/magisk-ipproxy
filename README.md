@@ -73,26 +73,61 @@ Cari UID app: `su -c "pm list packages -U | grep nama.paket"`.
 
 ### IP publik
 
-**IP publik tidak pernah ada di interface HP.** Yang terlihat di
-`ip -4 addr` hanya IP privat (`192.168.x.x`, `10.x.x.x`, `172.20.10.x`) hasil
-DHCP dari router ISP atau dari HP yang jadi sumber tethering. IP publik adalah
-IP keluar (egress) milik ISP/operator, dan hanya bisa **ditanyakan**, bukan
-dibaca dari interface:
+**IP publik tidak pernah ada di interface HP.** `ip -4 addr` hanya menampilkan
+IP privat (`192.168.x.x`, `10.x.x.x`, `172.20.10.x`) hasil DHCP dari router ISP
+atau dari HP sumber tethering. IP publik adalah IP keluar (egress) milik
+ISP/operator, dan hanya bisa **ditanyakan**.
+
+Modul ini punya dua angka berbeda:
 
 ```sh
-su -c "sh /data/adb/modules/ipproxy/ipproxy.sh publicip"
-# atau
-curl -s https://api.ipify.org
+su -c "sh /data/adb/modules/ipproxy/ipproxy.sh ip"
+```
+```
+IP publik sumber Wi-Fi : 198.51.100.7     <- internet asli (GSM / ISP)
+IP publik lewat proxy  : 203.0.113.9     <- egress proxy
+status                 : BEDA (trafik benar-benar lewat proxy)
 ```
 
-- Modul **mati** → hasilnya IP publik sumber internet (GSM atau ISP).
-- Modul **aktif** → hasilnya IP publik proxy (egress), karena semua trafik
-  keluar lewat sana. Inilah cara membuktikan proxy benar-benar dipakai.
+| Perintah | Arti |
+| --- | --- |
+| `ipproxy.sh ip` | tampilkan keduanya + status |
+| `ipproxy.sh sourceip` | IP publik sumber Wi-Fi/GSM saja |
+| `ipproxy.sh proxyip` | IP publik lewat SOCKS5 saja |
+
+Kenapa bisa memisahkan keduanya: rule modul mengecualikan `--uid-owner 0`,
+jadi `curl` yang dijalankan lewat `su` **selalu keluar langsung**. Query
+`proxyip` memakai `curl --socks5-hostname` ke proxy di config, jadi hasilnya
+egress proxy. Tidak perlu mematikan modul.
+
+IP sumber juga dicatat otomatis tiap boot dan saat jaringan berubah:
+`/data/adb/ipproxy/public_ip` (format `IP timestamp`).
 
 Kalau proxy di VPS atau di rumah dengan port forwarding, `SOCKS_IP` diisi IP
 publik itu (atau domain DDNS-nya). Catatan: operator GSM hampir selalu CGNAT,
 jadi HP **tidak bisa** diakses dari luar tanpa tunnel — tapi HP tetap bisa
 **menghubungi** IP publik mana pun.
+
+### Beda IP publik per HP, Wi-Fi sama
+
+IP publik ditentukan oleh **jalur keluar (proxy)**, bukan oleh Wi-Fi. Beberapa
+HP di Wi-Fi yang sama bisa tampil dengan IP publik berbeda asal masing-masing
+memakai proxy berbeda:
+
+```
+HP1 → SOCKS_IP=proxy-a  ┐
+HP2 → SOCKS_IP=proxy-b  ├─ Wi-Fi rumah yang sama → IP publik A / B / C
+HP3 → SOCKS_IP=proxy-c  ┘
+```
+
+Isi `config` di **tiap HP** dengan proxy yang berbeda, lalu
+`ipproxy.sh restart`. Buktikan dengan `ipproxy.sh ip` — bagian
+`IP publik lewat proxy` harus berbeda di tiap HP.
+
+Satu sambungan ISP/GSM hanya memberi **satu** IP publik. IP tambahan harus
+datang dari proxy (VPS, residential/mobile proxy, atau modem dengan SIM
+berbeda). Tidak ada cara memperoleh banyak IP publik dari satu Wi-Fi tanpa itu.
+
 
 
 ## Uji di HP

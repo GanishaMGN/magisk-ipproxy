@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.2 (2026-12-04)
+
+- `ipproxy.sh ip` — tampilkan **IP publik sumber Wi-Fi/GSM** dan **IP publik
+  lewat proxy** sekaligus, plus status SAMA/BEDA sebagai bukti trafik lewat proxy.
+- `ipproxy.sh sourceip` / `proxyip` — versi satu angka untuk skrip.
+- `fetch_ip direct` memanfaatkan pengecualian `--uid-owner 0`: query dari `su`
+  selalu keluar langsung walau modul aktif, jadi IP sumber bisa dibaca kapan saja.
+- `service.sh` mencatat IP publik sumber tiap boot dan setiap jaringan berubah
+  ke `/data/adb/ipproxy/public_ip`.
+- `ipproxy.sh status` menampilkan IP sumber terakhir.
+- Perbaikan: `MODDIR=${0%/*}` rusak bila script dipanggil tanpa path
+  (`sh ipproxy.sh`); sekarang jatuh ke `.`.
+- Harness: 2 cek baru (direct vs via proxy) — total 43 cek PASS.
+
 ## v1.1 (2026-12-04)
 
 - `SOCKS_IP` boleh **hostname/DDNS**, bukan hanya IP. Di-resolve saat `apply`
