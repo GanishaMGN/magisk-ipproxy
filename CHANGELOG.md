@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.3 (2026-12-04)
+
+- `ipproxy.sh history` — riwayat IP publik sumber yang pernah terlihat,
+  dikelompokkan per IP (jumlah kemunculan, pertama & terakhir).
+- `record_ip_history()` menyimpan satu baris per **perubahan** ke
+  `/data/adb/ipproxy/public_ip_history`; IP sama berurutan tidak ditulis ulang.
+- `ipproxy.sh ip` juga mencatat riwayat, bukan hanya saat boot.
+- `status` menampilkan daftar IP sumber yang pernah terlihat.
+- README: penjelasan bahwa IP lama **tidak** bisa dipakai ulang; restart modem
+  mengganti IP untuk semua perangkat sekaligus, restart sinyal hanya untuk
+  seluler HP itu.
+- Harness: 4 cek baru untuk riwayat (total 47 cek PASS).
+
 ## v1.2 (2026-12-04)
 
 - `ipproxy.sh ip` — tampilkan **IP publik sumber Wi-Fi/GSM** dan **IP publik

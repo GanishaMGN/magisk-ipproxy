@@ -9,6 +9,7 @@ MODDIR=${0%/*}
 record_src_ip() {
     s=$(fetch_ip direct) || return 0
     echo "$s $(date +%s)" >"$DIR/public_ip"
+    record_ip_history "$s"
     log "IP publik sumber: $s"
 }
 

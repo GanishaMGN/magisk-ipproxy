@@ -1,6 +1,6 @@
 {
-  "version": "v1.2",
-  "versionCode": 3,
+  "version": "v1.3",
+  "versionCode": 4,
   "zipUrl": "https://github.com/abdrsalbayan-ra/magisk-ipproxy/releases/latest/download/ipproxy.zip",
   "changelog": "https://raw.githubusercontent.com/abdrsalbayan-ra/magisk-ipproxy/main/CHANGELOG.md",
   "description": "Proxy SOCKS5 transparan untuk semua app (TCP + UDP) lewat iptables, tanpa VPN/tun."

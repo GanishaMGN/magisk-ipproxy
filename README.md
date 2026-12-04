@@ -128,6 +128,34 @@ Satu sambungan ISP/GSM hanya memberi **satu** IP publik. IP tambahan harus
 datang dari proxy (VPS, residential/mobile proxy, atau modem dengan SIM
 berbeda). Tidak ada cara memperoleh banyak IP publik dari satu Wi-Fi tanpa itu.
 
+### Riwayat IP publik
+
+Setiap IP sumber yang terlihat dicatat otomatis (satu baris per perubahan):
+
+```sh
+su -c "sh /data/adb/modules/ipproxy/ipproxy.sh history"
+```
+
+```
+riwayat IP publik sumber (lama -> baru):
+  198.51.100.7    3x  pertama 2026-12-04 08:10:11  terakhir 2026-12-04 11:02:45
+  203.0.113.9     1x  pertama 2026-12-04 12:30:02  terakhir 2026-12-04 12:30:02
+```
+
+File: `/data/adb/ipproxy/public_ip_history`.
+
+**Penting: IP lama tidak bisa "dipakai lagi".** Alamat IP publik bukan
+setelan/kunci yang bisa disimpan lalu dipasang kembali. IP itu terikat pada
+sesi WAN modem (PPPoE/DHCP dari ISP). Setelah modem restart dan ISP memberi IP
+baru, IP lama sudah dialokasikan ke pelanggan lain dan tidak lagi dirutekan ke
+Anda — menyimpannya hanya untuk catatan/audit.
+
+Hal yang sama untuk "restart sinyal HP" (airplane mode / data off-on): itu
+hanya mengubah koneksi **seluler HP itu**. Kalau HP sedang tersambung Wi-Fi,
+egress-nya tidak berubah. Restart modem mengubah IP untuk **seluruh** perangkat
+di rumah sekaligus, bukan per HP. Untuk IP publik berbeda **serentak** per HP,
+tetap perlu proxy/egress berbeda per HP.
+
 
 
 ## Uji di HP

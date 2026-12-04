@@ -65,6 +65,20 @@ fetch_ip() {
     return 1
 }
 
+# Simpan IP sumber ke riwayat. Satu baris per PERUBAHAN; IP yang sama berurutan
+# tidak ditulis ulang. Format: "YYYY-MM-DD HH:MM:SS IP".
+# Catatan: ini hanya CATATAN. IP lama tidak bisa dipakai lagi setelah dilepas
+# ISP/modem — lihat README.
+record_ip_history() {
+    ip=$1
+    case "$ip" in ""|*[!0-9.]*) return 0 ;; esac
+    hist=$DIR/public_ip_history
+    last=$(tail -1 "$hist" 2>/dev/null | awk '{print $3}')
+    [ "$ip" = "$last" ] && return 0
+    printf '%s %s\n' "$(date '+%F %T')" "$ip" >>"$hist"
+    log "IP publik sumber berubah: ${last:-?} -> $ip"
+}
+
 apply() {
     SOCKS_HOST=$(cfg SOCKS_IP)
     SOCKS_PORT=$(cfg SOCKS_PORT); SOCKS_PORT=${SOCKS_PORT:-1080}

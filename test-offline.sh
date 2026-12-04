@@ -176,6 +176,20 @@ v=$(fetch_ip via)
 [ "$v" = "203.0.113.9" ] && echo "PASS  IP lewat proxy (via)" \
     || { echo "FAIL  IP lewat proxy (via) = '$v'"; fail=$((fail+1)); }
 
+echo "== skenario 7: riwayat IP sumber =="
+H="$T/data/public_ip_history"
+rm -f "$H"
+record_ip_history 198.51.100.7
+record_ip_history 198.51.100.7   # duplikat berurutan -> tidak ditulis
+record_ip_history 203.0.113.9
+record_ip_history 198.51.100.7   # muncul lagi setelah IP lain -> ditulis
+n=$(wc -l <"$H" | tr -d ' ')
+[ "$n" = "3" ] && echo "PASS  duplikat berurutan digabung (3 baris)" \
+    || { echo "FAIL  riwayat = $n baris, harus 3"; fail=$((fail+1)); }
+chk "$H" "IP lama tetap tercatat"                       "198.51.100.7"
+chk "$H" "IP baru tercatat"                             "203.0.113.9"
+chk "$H" "format tanggal + IP"                          "^[0-9-]* [0-9:]* [0-9.]*$"
+
 echo ""
 [ $fail -eq 0 ] && echo "HASIL: semua PASS" || echo "HASIL: $fail FAIL"
 rm -rf "$T"
