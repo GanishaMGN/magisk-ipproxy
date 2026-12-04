@@ -4,6 +4,9 @@
 
 - Repo pindah ke **`GanishaMGN/magisk-ipproxy`**. `module.prop` + `update.json`
   sekarang menunjuk ke owner baru, jadi auto-update Magisk mengikuti repo baru.
+- `zipUrl` menunjuk aset versi (`.../releases/download/v1.5/ipproxy.zip`), bukan
+  `/releases/latest/...`, karena v1.5 masih **prerelease** dan `latest` hanya
+  berlaku untuk release stabil.
 - Tidak ada perubahan perilaku modul dibanding v1.4.
 
 ## v1.4 (2026-12-04)
