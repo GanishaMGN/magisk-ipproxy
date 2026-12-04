@@ -21,14 +21,38 @@ log() { echo "$(date '+%F %T') $*" >>"$LOG"; }
 
 cfg() { sed -n "s/^$1=//p" "$CONF" 2>/dev/null | tr -d '\r' | tail -1; }
 
+# SOCKS_IP boleh IP atau hostname/DDNS. Rule iptables butuh IP, jadi resolve
+# dulu. Urutan: getent -> ping (toybox, ada di semua Android) -> nslookup.
+resolve_ip() {
+    h=$1
+    case "$h" in
+        ""|*[!0-9.]*) ;;                 # kosong / ada non-digit -> resolve
+        *) echo "$h"; return 0 ;;
+    esac
+    ip=$(getent hosts "$h" 2>/dev/null | awk '{print $1; exit}')
+    [ -n "$ip" ] ||
+        ip=$(ping -c1 -W1 -q "$h" 2>/dev/null |
+             sed -n 's/^PING [^(]*(\([0-9.]*\)).*/\1/p' | head -1)
+    [ -n "$ip" ] ||
+        ip=$(nslookup "$h" 2>/dev/null | sed -n 's/^Address: *//p' | tail -1)
+    case "$ip" in
+        ""|*[!0-9.]*) return 1 ;;
+    esac
+    echo "$ip"
+}
+
 apply() {
-    SOCKS_IP=$(cfg SOCKS_IP)
+    SOCKS_HOST=$(cfg SOCKS_IP)
     SOCKS_PORT=$(cfg SOCKS_PORT); SOCKS_PORT=${SOCKS_PORT:-1080}
     UDP=$(cfg UDP); UDP=${UDP:-1}
     BLOCK_IPV6=$(cfg BLOCK_IPV6); BLOCK_IPV6=${BLOCK_IPV6:-0}
     BYPASS_UIDS=$(cfg BYPASS_UIDS)
 
-    [ -n "$SOCKS_IP" ] || { log "SOCKS_IP kosong, modul diam"; return 1; }
+    [ -n "$SOCKS_HOST" ] || { log "SOCKS_IP kosong, modul diam"; return 1; }
+    SOCKS_IP=$(resolve_ip "$SOCKS_HOST") ||
+        { log "gagal resolve $SOCKS_HOST (DNS?), modul diam"; return 1; }
+    [ "$SOCKS_HOST" = "$SOCKS_IP" ] || log "resolve $SOCKS_HOST -> $SOCKS_IP"
+    echo "$SOCKS_IP" >"$DIR/resolved.ip" 2>/dev/null
     ip route get "$SOCKS_IP" >/dev/null 2>&1 ||
         { log "proxy $SOCKS_IP tidak reachable, modul diam"; return 1; }
     command -v iptables >/dev/null || { log "iptables tidak ada di ROM"; return 1; }

@@ -60,7 +60,7 @@ adb reboot
 `/data/adb/ipproxy/config` (dibuat otomatis dari `config.example`):
 
 ```sh
-SOCKS_IP=10.10.11.50     # wajib. IP proxy, boleh IP LAN
+SOCKS_IP=10.10.11.50     # wajib. IP LAN, IP publik, atau hostname/DDNS
 SOCKS_PORT=1080
 UDP=1                    # 1 = UDP (QUIC/HTTP3) ikut diproxy, butuh UDP ASSOCIATE
 BLOCK_IPV6=0             # 1 = tolak IPv6 keluar app (cegah bypass)
@@ -70,6 +70,30 @@ BYPASS_UIDS=             # UID yang TIDAK diproxy, mis: "1000 10123"
 Setelah ubah config: `su -c "sh /data/adb/modules/ipproxy/ipproxy.sh restart"`.
 
 Cari UID app: `su -c "pm list packages -U | grep nama.paket"`.
+
+### IP publik
+
+**IP publik tidak pernah ada di interface HP.** Yang terlihat di
+`ip -4 addr` hanya IP privat (`192.168.x.x`, `10.x.x.x`, `172.20.10.x`) hasil
+DHCP dari router ISP atau dari HP yang jadi sumber tethering. IP publik adalah
+IP keluar (egress) milik ISP/operator, dan hanya bisa **ditanyakan**, bukan
+dibaca dari interface:
+
+```sh
+su -c "sh /data/adb/modules/ipproxy/ipproxy.sh publicip"
+# atau
+curl -s https://api.ipify.org
+```
+
+- Modul **mati** → hasilnya IP publik sumber internet (GSM atau ISP).
+- Modul **aktif** → hasilnya IP publik proxy (egress), karena semua trafik
+  keluar lewat sana. Inilah cara membuktikan proxy benar-benar dipakai.
+
+Kalau proxy di VPS atau di rumah dengan port forwarding, `SOCKS_IP` diisi IP
+publik itu (atau domain DDNS-nya). Catatan: operator GSM hampir selalu CGNAT,
+jadi HP **tidak bisa** diakses dari luar tanpa tunnel — tapi HP tetap bisa
+**menghubungi** IP publik mana pun.
+
 
 ## Uji di HP
 

@@ -3,20 +3,49 @@
 MODDIR=${0%/*}
 . "$MODDIR/common.sh"
 
-# Tunggu jaringan siap. Rule TPROXY sebelum ada default route = blackhole.
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-    [ -n "$(cfg SOCKS_IP)" ] && ip route get "$(cfg SOCKS_IP)" >/dev/null 2>&1 && break
-    sleep 2
+# Tunggu default route ada. TPROXY sebelum jaringan siap = blackhole.
+# Dicek dari route, bukan dari SOCKS_IP: config boleh berisi hostname/DDNS.
+i=0
+while [ $i -lt 20 ]; do
+    ip route show default 2>/dev/null | grep -q '^default' && break
+    i=$((i+1)); sleep 2
 done
+[ $i -ge 20 ] && log "boot: default route belum ada setelah 40 detik"
 
 apply || { log "boot: tidak aktif"; exit 0; }
 
-# Watchdog: kalau ipt2socks mati (proxy drop), lepas rule supaya internet
-# kembali langsung. Lebih baik bocor sebentar daripada HP tanpa internet.
+# Watchdog:
+#  - ipt2socks mati -> lepas rule, internet kembali langsung
+#  - SOCKS_IP berupa hostname -> re-resolve; kalau IP berubah, apply ulang
+#  - jaringan pindah (default route berubah) -> apply ulang
+LAST_ROUTE=$(ip route show default 2>/dev/null | head -1)
 (
+    n=0
     while sleep 30; do
         [ -f "$PID" ] || break
-        kill -0 "$(cat "$PID")" 2>/dev/null || { log "watchdog: ipt2socks mati, stop"; stop; break; }
+        if ! kill -0 "$(cat "$PID")" 2>/dev/null; then
+            log "watchdog: ipt2socks mati, stop"; stop; break
+        fi
         [ -f "$MODDIR/disable" ] && { log "watchdog: modul di-disable, stop"; stop; break; }
+
+        n=$((n+1))
+
+        # re-resolve DDNS tiap 10 menit (20 x 30 detik)
+        if [ $((n % 20)) -eq 0 ]; then
+            cur=$(resolve_ip "$(cfg SOCKS_IP)")
+            old=$(cat "$DIR/resolved.ip" 2>/dev/null)
+            if [ -n "$cur" ] && [ "$cur" != "$old" ]; then
+                log "watchdog: $SOCKS_HOST -> $cur (dulu $old), apply ulang"
+                stop; apply; LAST_ROUTE=$(ip route show default 2>/dev/null | head -1)
+            fi
+        fi
+
+        # jaringan pindah (Wi-Fi lain / tethering <-> ISP)
+        cur_route=$(ip route show default 2>/dev/null | head -1)
+        if [ "$cur_route" != "$LAST_ROUTE" ]; then
+            log "watchdog: default route berubah, apply ulang"
+            LAST_ROUTE=$cur_route
+            stop; apply
+        fi
     done
 ) &

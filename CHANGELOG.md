@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.1 (2026-12-04)
+
+- `SOCKS_IP` boleh **hostname/DDNS**, bukan hanya IP. Di-resolve saat `apply`
+  (`getent` → `ping` → `nslookup`), hasilnya disimpan di `resolved.ip`.
+- Watchdog me-resolve ulang tiap 10 menit; kalau IP proxy berubah, rule
+  dipasang ulang otomatis.
+- Watchdog mendeteksi **default route berubah** (pindah Wi-Fi, tethering ⇄ ISP)
+  lalu `apply` ulang, tidak perlu `restart` manual.
+- `ipproxy.sh publicip` — cetak IP publik yang dipakai keluar; juga muncul di
+  `check`.
+- `service.sh` menunggu `default route`, bukan menunggu IP proxy bisa di-ping.
+- 11 cek harness baru: resolve DDNS berhasil & gagal.
+
 ## v1.0 (2026-12-03)
 
 Rilis pertama. **Belum diuji end-to-end di HP** — lihat `TESTING.md`.

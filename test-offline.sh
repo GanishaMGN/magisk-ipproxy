@@ -67,6 +67,38 @@ printf 'SOCKS_IP=\n' >"$T/data/config"
 apply; echo "RC=$?" >>"$LOG"
 mv "$LOG" "$LOG.3"
 
+# Skenario 4: SOCKS_IP berupa hostname/DDNS -> harus di-resolve ke IP.
+cat >"$T/bin/getent" <<'EOF'
+#!/bin/sh
+echo "203.0.113.9  proxy.contoh.com"
+EOF
+chmod +x "$T/bin/getent"
+run 'SOCKS_IP=proxy.contoh.com
+SOCKS_PORT=1080
+UDP=1'
+mv "$LOG" "$LOG.4"
+rm -f "$T/bin/getent"
+
+# Skenario 5: hostname tidak bisa di-resolve -> menolak aktif.
+cat >"$T/bin/getent" <<'EOF'
+#!/bin/sh
+exit 2
+EOF
+cat >"$T/bin/ping" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+cat >"$T/bin/nslookup" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$T/bin/getent" "$T/bin/ping" "$T/bin/nslookup"
+rm -f "$LOG"
+printf 'SOCKS_IP=proxy.mati\n' >"$T/data/config"
+apply; echo "RC=$?" >>"$LOG"
+mv "$LOG" "$LOG.5"
+rm -f "$T/bin/getent" "$T/bin/ping" "$T/bin/nslookup"
+
 fail=0
 chk() { # chk <file> <desc> <pola>; awalan ! = harus TIDAK ada
     f=$1; d=$2; p=$3; neg=0
@@ -116,6 +148,17 @@ echo "== skenario 3: SOCKS_IP kosong =="
 chk "$LOG.3" "tidak pasang rule"                      "!iptables "
 chk "$LOG.3" "tidak start ipt2socks"                  "!ipt2socks "
 chk "$LOG.3" "apply menolak"                          "RC=1"
+
+echo "== skenario 4: SOCKS_IP hostname/DDNS =="
+chk "$LOG.4" "resolve dicatat di log"                 "resolve proxy.contoh.com -> 203.0.113.9"
+chk "$LOG.4" "rule pakai IP hasil resolve"            "nat -A ipp_nat -d 203.0.113.9/32 -j RETURN"
+chk "$LOG.4" "ipt2socks dapat IP, bukan hostname"     "ipt2socks -s 203.0.113.9"
+chk "$LOG.4" "apply sukses"                           "RC=0"
+
+echo "== skenario 5: hostname tidak bisa di-resolve =="
+chk "$LOG.5" "tidak pasang rule"                      "!iptables "
+chk "$LOG.5" "alasan dicatat"                         "gagal resolve proxy.mati"
+chk "$LOG.5" "apply menolak"                          "RC=1"
 
 echo ""
 [ $fail -eq 0 ] && echo "HASIL: semua PASS" || echo "HASIL: $fail FAIL"

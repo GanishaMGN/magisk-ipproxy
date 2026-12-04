@@ -1,4 +1,6 @@
-# Alamat proxy SOCKS5. Wajib diisi. Boleh IP LAN (proxy di jaringan yang sama).
+# Alamat proxy SOCKS5. Wajib diisi.
+# Boleh IP LAN (proxy di jaringan yang sama), IP publik (VPS), atau hostname
+# /DDNS (mis. proxy.contoh.com). Hostname di-resolve otomatis tiap 10 menit.
 SOCKS_IP=
 SOCKS_PORT=1080
 
