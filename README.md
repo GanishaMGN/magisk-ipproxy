@@ -43,9 +43,10 @@ adb push ipproxy.zip /sdcard/Download/
 
 Lalu di HP: **Magisk → Modules → Install from storage → `ipproxy.zip` → Reboot**.
 
-> Repo ini **private**. Selama private, `update.json` dan URL release balas 404,
-> jadi auto-update di app Magisk tidak jalan dan `ipproxy.zip` harus diunduh
-> manual. Fitur itu aktif sendiri begitu repo dijadikan publik.
+> Repo `GanishaMGN/magisk-ipproxy` saat ini **public**, jadi `update.json` dan
+> URL release bisa diakses dan auto-update di app Magisk aktif. Kalau repo
+> dijadikan private, keduanya balas 404, auto-update berhenti, dan
+> `ipproxy.zip` harus diunduh manual.
 
 Atau langsung tanpa zip (lebih cepat untuk uji):
 

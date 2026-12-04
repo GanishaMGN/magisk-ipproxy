@@ -1,6 +1,6 @@
 # STATUS — apa yang sudah & belum terbukti
 
-Terakhir diperbarui: 2026-12-03
+Terakhir diperbarui: 2026-12-04
 
 Modul ini **belum pernah dijalankan end-to-end di HP** dengan proxy hidup.
 Yang sudah terbukti baru: dukungan kernel/ROM, kebenaran susunan rule
