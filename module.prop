@@ -1,7 +1,7 @@
 id=ipproxy
 name=IP Proxy (transparent SOCKS5)
-version=1.4
-versionCode=5
+version=1.5
+versionCode=6
 author=OAO
 description=Semua lalu lintas TCP/UDP app dilewatkan ke proxy SOCKS5 lewat iptables REDIRECT/TPROXY + ipt2socks. Tanpa auth, tanpa setting per app. Konfigurasi di /data/adb/ipproxy/config. Status: BELUM diuji end-to-end, baca TESTING.md.
-updateJson=https://raw.githubusercontent.com/abdrsalbayan-ra/magisk-ipproxy/main/update.json
+updateJson=https://raw.githubusercontent.com/GanishaMGN/magisk-ipproxy/main/update.json

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.5 (2026-12-04)
+
+- Repo pindah ke **`GanishaMGN/magisk-ipproxy`**. `module.prop` + `update.json`
+  sekarang menunjuk ke owner baru, jadi auto-update Magisk mengikuti repo baru.
+- Tidak ada perubahan perilaku modul dibanding v1.4.
+
 ## v1.4 (2026-12-04)
 
 - `ipproxy.sh rotate` — toggle data seluler (off → jeda → on) untuk memicu IP
